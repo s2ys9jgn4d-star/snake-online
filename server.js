@@ -1089,6 +1089,7 @@ class Room {
       tickMs: this.tickMs,
       players: [...this.players.values()].map(p => ({
         id: p.id, name: p.name, color: p.color, skin: p.skin || 'classic', score: p.score,
+        mic: !!p.mic,
         alive: p.alive, dir: p.dir, seq: p.lastSeq||0,
         deathReason: p.deathReason,
         body: p.alive ? p.body.map(s=>[s.x,s.y]) : []
@@ -1110,7 +1111,7 @@ class Room {
     const id = this.nextPlayerId++;
     const p = {
       id, ws, name: username, color: colorOfUser(username) || COLORS[(id-1)%COLORS.length], skin: skinIdOfUser(username),
-      body:[], queue:[], dir:'right', alive:false, score:0, deathReason:'', newHead:null
+      body:[], queue:[], dir:'right', alive:false, score:0, deathReason:'', newHead:null, mic:false
     };
     this.resetPlayer(p);
     this.players.set(id, p);
@@ -2313,16 +2314,16 @@ class WSSocket {
     while (true){
       if (this.buf.length < 2) return;
       const b0=this.buf[0], b1=this.buf[1];
-      const opcode = b0&0x0f, masked=(b1&0x80)!==0, len=b1&0x7f;
-      let off=2;
-      if (len===126){ if (this.buf.length<4) return; this.len=this.buf.readUInt16BE(2); off=4; }
-      else if (len===127){ if (this.buf.length<10) return; this.len=Number(this.buf.readBigUInt64BE(2)); off=10; }
+      const opcode = b0&0x0f, masked=(b1&0x80)!==0, l7=b1&0x7f;
+      let off=2, plen=l7;
+      if (l7===126){ if (this.buf.length<4) return; plen=this.buf.readUInt16BE(2); off=4; }
+      else if (l7===127){ if (this.buf.length<10) return; plen=Number(this.buf.readBigUInt64BE(2)); off=10; }
       let mask=null;
       if (masked){ if (this.buf.length<off+4) return; mask=this.buf.slice(off,off+4); off+=4; }
-      if (this.buf.length < off+len) return;
-      const payload = this.buf.slice(off, off+len);
-      if (masked) for (let i=0;i<len;i++) payload[i] ^= mask[i&3];
-      this.buf = this.buf.slice(off+len);
+      if (this.buf.length < off+plen) return;
+      const payload = this.buf.slice(off, off+plen);
+      if (masked) for (let i=0;i<plen;i++) payload[i] ^= mask[i&3];
+      this.buf = this.buf.slice(off+plen);
 
       if (opcode===0x8){ this.close(); return; }
       else if (opcode===0x9){ if (!this.closed) this.raw.write(encodeFrame(payload.toString('utf8'),0xA)); }
@@ -2457,6 +2458,22 @@ function handleWsMessage(ws, text){
     if (!text) return;
     if (blockChatIfNeeded(ws, text)) return;
     room.broadcast(JSON.stringify({t:'chat', from:ws.user, text}));
+    return;
+  }
+  if (msg.t === 'rtc'){
+    // 语音：房间内点对点转发 SDP / ICE，服务器只做中转不碰媒体流
+    if (!player) return;
+    const kind = msg.kind;
+    if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice') return;
+    const target = room.players.get(Number(msg.to));
+    if (!target || target.isBot || !target.ws || target.ws === ws) return;
+    target.ws.sendText(JSON.stringify({ t:'rtc', kind, from:player.id, sdp:msg.sdp, candidate:msg.candidate }));
+    return;
+  }
+  if (msg.t === 'mic'){
+    if (!player) return;
+    player.mic = !!msg.on;
+    room.broadcast(JSON.stringify({ t:'mic', id:player.id, name:player.name, on:player.mic }));
     return;
   }
   if (msg.t === 'dir'){

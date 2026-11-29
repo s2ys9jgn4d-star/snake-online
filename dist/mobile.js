@@ -540,6 +540,8 @@ function handleWs(msg){
     case 'left_room': showPanel('lobby'); break;
     case 'chat': onChat(msg); break;
     case 'sys': showToast(msg.key ? t(msg.key, msg.args) : msg.msg); break;
+    case 'mic': onMicState(msg); break;
+    case 'rtc': onRtc(msg); break;
     // —— 好友实时事件 ——
     case 'friend_request': showToast(t('friendWants', { name: msg.from })); refreshFriends(); refreshPlayers(); break;
     case 'friend_accept': showToast(t('nowFriends', { name: msg.by })); refreshFriends(); refreshPlayers(); break;
@@ -1012,7 +1014,7 @@ curAt = _an;
   }
   foods = msg.foods;
   if (msg.tickMs) TICK_MS = msg.tickMs;
-  render(); updateHUD(); updateMemberList(); syncSpeedButtons(msg.tickMs);
+  render(); updateHUD(); updateMemberList(); syncSpeedButtons(msg.tickMs); syncVoicePeers();
 }
 
 function updateHUD(){
@@ -1142,10 +1144,13 @@ function updateMemberList(){
     const li = document.createElement('li');
     const me = p.id === wsPlayerId;
     if (me) li.className = 'me';
+    const muteBtn = me ? '' : ('<button class="mute-btn" data-pid="' + p.id + '">'
+      + (mutedPeers.has(p.id) ? '🔇' : '🔊') + '</button>');
     li.innerHTML = '<div class="left"><span class="dot" style="background:'
       + escHtml(p.color || '#5b8cff') + '"></span><span class="nm">' + escHtml(p.name)
-      + (me ? escHtml(t('meSuffix')) : '') + '</span></div>'
-      + '<span class="sc">' + (p.score || 0) + '</span>';
+      + (me ? escHtml(t('meSuffix')) : '') + '</span>'
+      + (p.mic ? '<span class="mic-tag">🎤</span>' : '') + '</div>'
+      + '<span class="right">' + muteBtn + '<span class="sc">' + (p.score || 0) + '</span></span>';
     el.appendChild(li);
   }
 }
@@ -1258,8 +1263,197 @@ window.addEventListener('snakelangchange', () => {
 // —— 离开房间 ——
 if ($('leaveBtn')) $('leaveBtn').addEventListener('click', () => {
   sendWS({ t:'leave_room' });
+  stopMic(true);
   closeDrawer();
   players.clear(); wsPlayerId = null;
   showPanel('lobby');
   refreshRooms();
 });
+
+
+// ============================================================
+//  语音开麦（移动端）：WebRTC 点对点 + 单人静音 / 一键静音
+// ============================================================
+let micOn = false;
+let micStream = null;
+const voicePeers = new Map();          // playerId -> { pc, audio, added }
+const mutedPeers = new Set();
+try { JSON.parse(localStorage.getItem('snakeMutedPeers') || '[]').forEach(id => mutedPeers.add(Number(id))); } catch (e) {}
+let masterMuted = localStorage.getItem('snakeMasterMuted') === '1';
+const RTC_CFG = { iceServers: [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+] };
+
+function saveMuted(){
+  try {
+    localStorage.setItem('snakeMutedPeers', JSON.stringify([...mutedPeers]));
+    localStorage.setItem('snakeMasterMuted', masterMuted ? '1' : '0');
+  } catch (e) {}
+}
+function peerAudible(id){ return !masterMuted && !mutedPeers.has(Number(id)); }
+function applyPeerAudio(id){
+  const pe = voicePeers.get(Number(id));
+  if (pe && pe.audio) pe.audio.muted = !peerAudible(id);
+}
+function applyAllAudio(){
+  for (const [id, pe] of voicePeers) if (pe.audio) pe.audio.muted = !peerAudible(id);
+}
+function toggleMutePeer(id){
+  id = Number(id);
+  if (mutedPeers.has(id)) mutedPeers.delete(id); else mutedPeers.add(id);
+  saveMuted(); applyPeerAudio(id); updateMemberList();
+}
+
+function micLabel(){
+  const txt = micOn ? '🔴 关麦' : '🎤 开麦';
+  const b = $('micBtn'); if (b) b.textContent = txt;
+  const fab = $('micFab');
+  if (fab){
+    fab.textContent = micOn ? '🔴' : '🎤';
+    fab.classList.toggle('on', micOn);
+  }
+  const s = $('silenceBtn');
+  if (s){
+    s.textContent = masterMuted ? '🔇 队友已静音' : '🔊 队友有声';
+    s.style.background = masterMuted ? '#7d2f2f' : '';
+    s.style.color = masterMuted ? '#fff' : '';
+  }
+}
+function toggleMasterMute(){
+  masterMuted = !masterMuted;
+  saveMuted(); applyAllAudio(); micLabel();
+}
+
+function micSupported(){
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.RTCPeerConnection);
+}
+
+async function toggleMic(){
+  if (micOn){ stopMic(true); return; }
+  if (!micSupported()){ showToast('这个浏览器不支持语音'); return; }
+  if (location.protocol === 'http:' && !/localhost|127\.0\.0\.1/.test(location.hostname)){
+    showToast('iPhone/安卓只有 https 网页才能用麦克风'); return;
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation:true, noiseSuppression:true, autoGainControl:true }
+    });
+  } catch (e){
+    const n = e && e.name;
+    showToast(n === 'NotAllowedError' ? '麦克风被拒绝了，去设置里允许一下' :
+              n === 'NotFoundError' ? '没找到麦克风' : '打不开麦克风');
+    return;
+  }
+  micOn = true; micLabel();
+  sendWS({ t:'mic', on:true });
+  for (const id of players.keys()) if (id !== wsPlayerId) connectVoicePeer(id);
+}
+
+function stopMic(inform){
+  micOn = false; micLabel();
+  for (const [, pe] of voicePeers) closeVoicePeer(pe);
+  voicePeers.clear();
+  if (micStream){ micStream.getTracks().forEach(tr => tr.stop()); micStream = null; }
+  if (inform) sendWS({ t:'mic', on:false });
+}
+
+function closeVoicePeer(pe){
+  try { pe.pc.onicecandidate = null; pe.pc.ontrack = null; pe.pc.close(); } catch (e) {}
+  if (pe.audio){ try { pe.audio.srcObject = null; } catch (e) {} pe.audio.remove(); }
+}
+
+function getVoicePeer(id){
+  let pe = voicePeers.get(id);
+  if (pe) return pe;
+  pe = { pc: new RTCPeerConnection(RTC_CFG), audio: document.createElement('audio'), added: false };
+  pe.audio.autoplay = true;
+  pe.audio.style.display = 'none';
+  document.body.appendChild(pe.audio);
+  const pc = pe.pc;
+  pc.onicecandidate = ev => {
+    if (!ev.candidate) return;
+    sendWS({ t:'rtc', kind:'ice', to:id, candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate });
+  };
+  pc.ontrack = ev => {
+    pe.audio.srcObject = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+    pe.audio.muted = !peerAudible(id);
+    pe.audio.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') dropVoicePeer(id);
+  };
+  voicePeers.set(id, pe);
+  return pe;
+}
+
+function dropVoicePeer(id){
+  const pe = voicePeers.get(id); if (!pe) return;
+  closeVoicePeer(pe); voicePeers.delete(id);
+}
+
+function attachMic(pe){
+  if (pe.added || !micStream) return;
+  micStream.getTracks().forEach(tr => pe.pc.addTrack(tr, micStream));
+  pe.added = true;
+}
+
+function connectVoicePeer(id){
+  if (!micOn || voicePeers.has(id)) return;
+  const pe = getVoicePeer(id);
+  attachMic(pe);
+  pe.pc.createOffer()
+    .then(o => pe.pc.setLocalDescription(o))
+    .then(() => sendWS({ t:'rtc', kind:'offer', to:id, sdp:pe.pc.localDescription }))
+    .catch(e => { console.warn('语音 offer 失败', e); dropVoicePeer(id); });
+}
+
+async function onRtc(msg){
+  const from = Number(msg.from);
+  if (!from || from === wsPlayerId) return;
+  try {
+    if (msg.kind === 'offer'){
+      let pe = getVoicePeer(from);
+      if (pe.pc.signalingState === 'have-local-offer'){
+        if (wsPlayerId > from){ dropVoicePeer(from); pe = getVoicePeer(from); }
+        else return;
+      }
+      await pe.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+      attachMic(pe);
+      const ans = await pe.pc.createAnswer();
+      await pe.pc.setLocalDescription(ans);
+      sendWS({ t:'rtc', kind:'answer', to:from, sdp:pe.pc.localDescription });
+    } else if (msg.kind === 'answer'){
+      const pe = voicePeers.get(from); if (!pe) return;
+      await pe.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    } else if (msg.kind === 'ice'){
+      const pe = voicePeers.get(from); if (!pe) return;
+      await pe.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+    }
+  } catch (e){
+    console.warn('语音信令处理失败', msg.kind, e);
+  }
+}
+
+function syncVoicePeers(){
+  for (const id of voicePeers.keys()) if (!players.has(id)) dropVoicePeer(id);
+  if (!micOn) return;
+  for (const id of players.keys()) if (id !== wsPlayerId && !voicePeers.has(id)) connectVoicePeer(id);
+}
+
+function onMicState(msg){
+  const p = players.get(msg.id);
+  if (p) p.mic = !!msg.on;
+  updateMemberList();
+}
+
+if ($('micBtn')) $('micBtn').addEventListener('click', e => { e.preventDefault(); toggleMic(); });
+if ($('micFab')) $('micFab').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleMic(); });
+if ($('silenceBtn')) $('silenceBtn').addEventListener('click', e => { e.preventDefault(); toggleMasterMute(); });
+if ($('memberList')) $('memberList').addEventListener('click', ev => {
+  const btn = ev.target.closest && ev.target.closest('.mute-btn');
+  if (!btn) return;
+  ev.preventDefault(); ev.stopPropagation();
+  toggleMutePeer(btn.dataset.pid);
+});
+micLabel();

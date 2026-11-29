@@ -242,6 +242,9 @@
       <div id="toast" class="hidden"></div>
     </div>
 
+    <!-- 语音快捷按钮（游戏中常驻，点一下开/关麦） -->
+    <button id="micFab" class="mic-fab" title="开麦 / 关麦">🎤</button>
+
     <!-- 虚拟方向键 -->
     <div id="vpad">
       <button class="vbtn up" data-dir="up">▲</button>
@@ -258,6 +261,10 @@
         <button id="drawerClose" class="drawer-x" aria-label="Close">✕</button>
       </div>
       <ul id="memberList" class="member-list"></ul>
+      <div class="voice-row">
+        <button id="micBtn" class="speed-btn voice-btn">🎤 开麦</button>
+        <button id="silenceBtn" class="speed-btn voice-btn">🔊 队友有声</button>
+      </div>
 
       <div class="drawer-head" data-i18n="roomChat">💬 房间聊天</div>
       <div id="roomChat" class="room-chat"></div>

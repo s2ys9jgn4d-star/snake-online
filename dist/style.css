@@ -646,3 +646,14 @@ html[data-theme="light"] .msg .rt pre.rt-code { background: rgba(15,25,50,.06); 
 @keyframes msBob { 0%,100%{ transform: translateY(0) } 50%{ transform: translateY(-3px) } }
 @media (prefers-reduced-motion: reduce) { .my-skin-dots i { animation: none } }
 .my-skin-name { font-size: 13px; font-weight: 600; color: var(--text); }
+
+/* 语音开麦 */
+.mic-tag{font-size:12px;margin-left:2px}
+#micBtn{white-space:nowrap}
+#micBtn:hover{opacity:.9}
+
+/* 语音静音按钮 */
+.member-list .right{display:flex;align-items:center;gap:6px}
+.mute-btn{background:none;border:none;cursor:pointer;font-size:13px;padding:0 2px;opacity:.85}
+.mute-btn:hover{opacity:1}
+#silenceBtn{white-space:nowrap}

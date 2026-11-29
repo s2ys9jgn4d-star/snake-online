@@ -501,3 +501,11 @@ html[data-theme="light"] .sms-login-btn { border-color: #d7e3f6; background: #ff
 /* 手机大厅：当前皮肤小徽章 */
 .my-skin-chip { display: inline-flex; align-items: center; gap: 3px; }
 .my-skin-chip i { width: 9px; height: 9px; border-radius: 3px; display: block; }
+
+/* 移动端语音 */
+.mic-fab{position:fixed;right:10px;top:64px;z-index:60;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(20,26,44,.85);color:#fff;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
+.mic-fab.on{border-color:#ff5a5a;box-shadow:0 0 0 2px rgba(255,90,90,.35)}
+.voice-row{display:flex;gap:8px;margin:8px 0}
+.voice-btn{flex:1}
+.member-list .right{display:flex;align-items:center;gap:8px}
+.member-list .mute-btn{background:none;border:none;font-size:15px;padding:2px 4px}
