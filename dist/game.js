@@ -421,9 +421,10 @@ function b64u(buf){ let bin=''; const u=new Uint8Array(buf); for(let i=0;i<u.len
 function unb64u(str){ let s=String(str).replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; }
 function pkSupported(){ return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials); }
 
+function pkTip(t2){ document.querySelectorAll('.pk-tip').forEach(p => { p.textContent = t2; }); }
+
 async function passkeyRegister(){
-  const tip = document.getElementById('passkeyTip');
-  const say = t2 => { if (tip) tip.textContent = t2; };
+  const say = pkTip;
   if (!pkSupported()) return say('这个地址用不了通行密钥：要 https 或 localhost');
   if (!authUser) return say('先登录再添加');
   say('正在启动…');
@@ -448,7 +449,13 @@ async function passkeyRegister(){
     });
     say(fin.ok ? '✅ 已添加，以后可以免密码登录' : ('失败：' + (fin.msg||'')));
   } catch (e) {
-    say(e && e.name === 'NotAllowedError' ? '取消了' : ('失败：' + (e.name||e.message||e)));
+    console.warn('[passkey register]', e);
+    const nm = (e && e.name) || '';
+    if (nm === 'NotAllowedError') say('没等到确认：要么点了取消，要么这台机器没有可用的 Touch ID / 钥匙串');
+    else if (nm === 'InvalidStateError') say('这台设备已经绑过这个账号了，直接去登录页用通行密钥登录');
+    else if (nm === 'SecurityError') say('域名校验没过：' + (e.message || ''));
+    else if (nm === 'NotSupportedError') say('当前浏览器不支持通行密钥，换 Safari 或 Chrome 试试');
+    else say('失败：' + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : ''));
   }
 }
 
@@ -481,18 +488,44 @@ async function passkeyLogin(){
     localStorage.setItem('snakeUser', authUser);
     enterLobby();
   } catch (e) {
-    $('authErr').textContent = (e && e.name === 'NotAllowedError') ? '取消了' : ('失败：' + (e.name||e.message||e));
+    console.warn('[passkey login]', e);
+    const nm = (e && e.name) || '';
+    if (nm === 'NotAllowedError') $('authErr').textContent = '没等到确认：可能点了取消，或这台设备没有可用的 Touch ID / 钥匙串';
+    else if (nm === 'SecurityError') $('authErr').textContent = '域名校验没过：' + (e.message || '');
+    else $('authErr').textContent = '失败：' + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : '');
   }
+}
+
+async function loadPasskeyList(){
+  const box = document.getElementById('passkeyList');
+  if (!box) return;
+  if (!authUser){ box.innerHTML = '<p class="set-tip">登录后才能管理</p>'; return; }
+  try {
+    const r = await api('/api/passkey/list');
+    if (!r.ok){ box.innerHTML = '<p class="set-tip">' + (r.msg || '读取失败') + '</p>'; return; }
+    if (!r.items.length){ box.innerHTML = '<p class="set-tip">还没绑通行密钥</p>'; return; }
+    box.innerHTML = r.items.map(it => {
+      const d = it.created ? new Date(it.created).toLocaleDateString() : '';
+      return '<div class="pk-row"><span>' + (it.name || '通行密钥') + '<em>' + d + '</em></span>' +
+        '<button type="button" class="pk-del" data-id="' + it.id + '">删除</button></div>';
+    }).join('');
+    box.querySelectorAll('.pk-del').forEach(b => b.addEventListener('click', async () => {
+      const rr = await api('/api/passkey/remove', { method:'POST', body: JSON.stringify({ id: b.dataset.id }) });
+      pkTip(rr.ok ? '已删除' : (rr.msg || '删除失败'));
+      loadPasskeyList();
+    }));
+  } catch { box.innerHTML = '<p class="set-tip">读取失败</p>'; }
 }
 
 (function(){
   const addBtn = document.getElementById('passkeyAddBtn');
+  const addBtn2 = document.getElementById('passkeyAddBtn2');
   const loginBtn = document.getElementById('passkeyLoginBtn');
   if (addBtn) addBtn.addEventListener('click', passkeyRegister);
+  if (addBtn2) addBtn2.addEventListener('click', passkeyRegister);
   if (loginBtn) loginBtn.addEventListener('click', passkeyLogin);
   if (!pkSupported()){
-    if (addBtn) addBtn.style.display = 'none';
-    if (loginBtn) loginBtn.style.display = 'none';
+    [addBtn, addBtn2, loginBtn].forEach(b => { if (b) b.style.display = 'none'; });
   }
 })();
 // =================================================================
@@ -1243,8 +1276,12 @@ function openSettings(){
   // 游客没有邮箱，整块重置密码都不显示
   const pg = $('passGroup');
   if (pg) pg.classList.toggle('hidden', isGuestUser);
+  const pkg = $('passkeyGroup');
+  if (pkg) pkg.classList.toggle('hidden', isGuestUser);
   const rt = $('resetTip');
   if (rt){ rt.className = 'set-tip'; rt.textContent = ''; }
+  pkTip('');
+  loadPasskeyList();
   setModal.classList.remove('hidden');
 }
 $('settingsBtn').addEventListener('click', openSettings);

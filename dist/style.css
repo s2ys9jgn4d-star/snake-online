@@ -670,3 +670,9 @@ html[data-theme="light"] .msg .rt pre.rt-code { background: rgba(15,25,50,.06); 
 .bag-redeem input{flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid rgba(122,142,224,.25);background:#141a2e;color:var(--text);font-size:12px;outline:none}
 .bag-redeem button{padding:7px 12px;border-radius:8px;border:0;background:#5b8cff;color:#fff;font-size:12px;font-weight:600;cursor:pointer}
 .bag-redeem button[disabled]{background:#2a3358;color:#6b7599}
+
+/* —— 设置里的通行密钥列表 —— */
+.pk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;background:#1e2643;border:1px solid rgba(122,142,224,.16);margin-bottom:6px;font-size:13px}
+.pk-row em{font-style:normal;color:#8b95bd;font-size:11px;margin-left:8px}
+.pk-del{border:0;border-radius:7px;padding:5px 10px;font-size:12px;background:#2a3358;color:#c7d0f5;cursor:pointer}
+.pk-del:hover{background:#3a2a3f;color:#ffb4b4}

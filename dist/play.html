@@ -303,6 +303,14 @@ try {
         </div>
         <p id="resetTip" class="set-tip"></p>
       </div>
+
+      <div class="set-group" id="passkeyGroup">
+        <label>通行密钥（免密码登录）</label>
+        <p class="set-tip">绑一次，以后在这台设备上点「用通行密钥登录」，按一下 Touch ID 就进去了。</p>
+        <div id="passkeyList"><p class="set-tip">加载中…</p></div>
+        <button id="passkeyAddBtn2" type="button" class="ghost-btn" style="width:100%;margin-top:8px">🔐 给这个账号加通行密钥</button>
+        <p class="set-tip pk-tip"></p>
+      </div>
     </div>
   </div>
 
@@ -386,7 +394,7 @@ try {
       <p class="muted" id="serverAddr"></p>
       <div style="margin-top:10px">
         <button id="passkeyAddBtn" type="button" class="ghost-btn" style="width:100%">🔐 给这个账号加通行密钥</button>
-        <p class="muted" id="passkeyTip" style="font-size:12px;margin-top:6px"></p>
+        <p class="muted pk-tip" id="passkeyTip" style="font-size:12px;margin-top:6px"></p>
       </div>
     </aside>
   </div>
