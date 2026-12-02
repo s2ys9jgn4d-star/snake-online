@@ -102,10 +102,17 @@ function coseToKey(cose) {
   throw new Error('不支持的密钥类型');
 }
 
+// WebAuthn/CTAP2 的 ECDSA 签名是 ASN.1 DER（不是裸 r||s），少数实现会给裸格式，两种都试
 function verifySig(keyInfo, data, sig) {
-  const opts = keyInfo.alg === 'ES256' ? { key: keyInfo.key, dsaEncoding: 'ieee-p1363' } : keyInfo.key;
-  try { return crypto.verify('sha256', data, opts, sig); }
-  catch { return false; }
+  const alg = keyInfo.alg || 'ES256';
+  const hash = alg === 'ES384' ? 'sha384' : alg === 'ES512' ? 'sha512' : 'sha256';
+  const tries = alg.startsWith('ES')
+    ? [{ key: keyInfo.key }, { key: keyInfo.key, dsaEncoding: 'ieee-p1363' }]
+    : [{ key: keyInfo.key }];
+  for (const opts of tries) {
+    try { if (crypto.verify(hash, data, opts, sig)) return true; } catch {}
+  }
+  return false;
 }
 
 function sha256(b) { return crypto.createHash('sha256').update(b).digest(); }
