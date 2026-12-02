@@ -12,6 +12,7 @@ const os = require('os');
 const zlib = require('zlib');
 const qagent = require('./bot/qagent'); // 派派 AI（Q 学习账本，见 bot/qtable.json）
 const mail = require('./mail'); // 注册验证码邮件
+const { createPasskey } = require('./passkey'); // 通行密钥（WebAuthn）
 
 // 派派的账本：第一次用到才读，读不到就只靠安全网走位
 let QTABLE = null;
@@ -136,6 +137,97 @@ DATA_DIR = pickDataDir();
 
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const SCORES_FILE = path.join(DATA_DIR, 'scores.json');
+const ITEMS_FILE = path.join(DATA_DIR, 'items.json');
+
+// —— 消耗道具（按次购买，用一次扣一次）——
+const ITEM_SKUS = ['revive', 'speed', 'through'];
+const ITEM_NAMES = { revive:'复活卡', speed:'加速卡', through:'穿墙卡' };
+const KILL_DROP_RATE = 0.05;   // 击杀掉落概率
+let inventories = new Map();   // Map<username, { sku: qty }>
+
+function loadItems(){
+  try {
+    const raw = JSON.parse(fs.readFileSync(ITEMS_FILE, 'utf8'));
+    inventories = new Map(Object.entries(raw || {}));
+  } catch { inventories = new Map(); }
+}
+function saveItems(){
+  try { atomicWrite(ITEMS_FILE, Object.fromEntries(inventories)); } catch {}
+}
+function invGet(user){
+  if (!user) return {};
+  return inventories.get(user) || {};
+}
+function invAdd(user, sku, n){
+  if (!user || !ITEM_SKUS.includes(sku)) return 0;
+  const inv = Object.assign({}, invGet(user));
+  inv[sku] = Math.max(0, (inv[sku] || 0) + (n || 0));
+  inventories.set(user, inv);
+  saveItems();
+  return inv[sku];
+}
+function invTake(user, sku, n){
+  if (!user || !ITEM_SKUS.includes(sku)) return false;
+  const inv = Object.assign({}, invGet(user));
+  if ((inv[sku] || 0) < (n || 1)) return false;
+  inv[sku] -= (n || 1);
+  inventories.set(user, inv);
+  saveItems();
+  return true;
+}
+function invRollDrop(user){
+  const inv = invGet(user);
+  const pool = [];
+  for (const sku of ITEM_SKUS) for (let i = 0; i < (inv[sku] || 0); i++) pool.push(sku);
+  if (!pool.length) return null;
+  return pool[randInt(pool.length)];
+}
+function invTotal(user){
+  const inv = invGet(user);
+  return ITEM_SKUS.reduce((s, k) => s + (inv[k] || 0), 0);
+}
+
+// —— 卡密（一个码 = 某个道具 × N 次）——
+const CODES_FILE = path.join(DATA_DIR, 'codes.json');
+const ITEM_PRICES = { revive: 1, speed: 0.6, through: 0.8 }; // 单次参考价（元），改这里就改价
+let codes = new Map();   // Map<code, { sku, qty, by, at }>
+const CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 去掉 0O1I，防止看错
+
+function loadCodes(){
+  try {
+    const raw = JSON.parse(fs.readFileSync(CODES_FILE, 'utf8'));
+    codes = new Map(Object.entries(raw || {}));
+  } catch { codes = new Map(); }
+}
+function saveCodes(){
+  try { atomicWrite(CODES_FILE, Object.fromEntries(codes)); } catch {}
+}
+function randomCode(){
+  const seg = n => { let s = ''; for (let i = 0; i < n; i++) s += CODE_CHARS[randInt(CODE_CHARS.length)]; return s; };
+  return seg(4) + '-' + seg(4) + '-' + seg(4);
+}
+function makeCode(sku, qty){
+  if (!ITEM_SKUS.includes(sku)) return null;
+  const n = Math.max(1, Math.min(100, Math.round(Number(qty) || 1)));
+  let code = randomCode();
+  for (let i = 0; i < 20 && codes.has(code); i++) code = randomCode();
+  codes.set(code, { sku, qty: n, by: '', at: 0 });
+  saveCodes();
+  return { code, sku, qty: n };
+}
+// 兑换：一张码只能用一次，换成等量库存
+function redeemCode(code, user){
+  const c = String(code || '').trim().toUpperCase();
+  const rec = codes.get(c);
+  if (!rec) return { ok: false, key: 'codeInvalid', msg: '这个卡密不存在，检查一下有没有打错' };
+  if (rec.by) return { ok: false, key: 'codeUsed', msg: '这个卡密已经被用过了' };
+  if (!ITEM_SKUS.includes(rec.sku)) return { ok: false, key: 'codeInvalid', msg: '卡密内容异常，找卖家换一张' };
+  rec.by = user; rec.at = Date.now();
+  codes.set(c, rec);
+  saveCodes();
+  const left = invAdd(user, rec.sku, rec.qty);
+  return { ok: true, sku: rec.sku, name: ITEM_NAMES[rec.sku], qty: rec.qty, left, items: invGet(user) };
+}
 
 // 内存缓存：Map<username, { hash, salt }>、Map<username, best>
 let accounts = new Map();
@@ -151,7 +243,16 @@ function loadScores(){
   try { leaderboard = JSON.parse(fs.readFileSync(SCORES_FILE,'utf8')); }
   catch { leaderboard = []; }
 }
-loadUsers(); loadScores();
+loadUsers(); loadScores(); loadItems(); loadCodes();
+
+// 通行密钥：数据文件也放 DATA_DIR，跟账号一套走
+const passkey = createPasskey({
+  dataDir: DATA_DIR,
+  sendJSON, readBody, authFromReq, newToken, authCookie,
+  muteLeftOf: (u) => muteLeftOf(u),
+  isGuest: (u) => isGuest(u)
+});
+passkey.setAccounts(accounts);
 
 // 原子写：写 .new 再 rename，防止并发写坏
 function atomicWrite(file, data){
@@ -951,6 +1052,16 @@ class Room {
     for (const f of this.foods) if (f.x===x && f.y===y) return true;
     return false;
   }
+  // 加速卡用：这一格是否完全空着（不越界、没食物、没任何蛇身）
+  cellFreeFor(pos){
+    if (pos.x<0||pos.y<0||pos.x>=COLS||pos.y>=ROWS) return false;
+    if (this.foods.some(f=>f.x===pos.x&&f.y===pos.y)) return false;
+    for (const q of this.players.values()){
+      if (!q.alive) continue;
+      for (let i=0;i<q.body.length;i++) if (q.body[i].x===pos.x&&q.body[i].y===pos.y) return false;
+    }
+    return true;
+  }
   spawnFood(){
     for (let i=0;i<200;i++){
       const x=randInt(COLS), y=randInt(ROWS);
@@ -964,6 +1075,28 @@ class Room {
       const s = p.body[i];
       if (!this.foods.some(f=>f.x===s.x&&f.y===s.y)) this.foods.push({x:s.x,y:s.y});
     }
+  }
+  // 击杀夺道具：撞死带道具的人，有 5% 概率从他背包里夺走 1 件（从死者扣，不凭空生成）
+  handleKillDrop(victim, killerId){
+    if (!victim || !killerId) return;
+    if (victim.isBot || isGuest(victim.name)) return;
+    const killer = this.players.get(killerId);
+    if (!killer || killer.isBot || isGuest(killer.name)) return;
+    if (!this._dropCd) this._dropCd = new Map();
+    const ckey = victim.name + '>' + killer.name;
+    const now = Date.now();
+    if (now - (this._dropCd.get(ckey) || 0) < 60000) return; // 同一对玩家 60 秒内只触发一次
+    if (Math.random() >= KILL_DROP_RATE) return;
+    const sku = invRollDrop(victim.name);
+    if (!sku) return;
+    if (!invTake(victim.name, sku, 1)) return;
+    invAdd(killer.name, sku, 1);
+    this._dropCd.set(ckey, now);
+    const label = ITEM_NAMES[sku] || sku;
+    const msg = killer.name + ' 撞死了 ' + victim.name + '，夺走 1 张' + label;
+    try { this.broadcast(JSON.stringify({ t:'sys', msg, key:'killDrop', args:{ killer:killer.name, victim:victim.name, item:label } })); } catch {}
+    try { if (killer.ws) killer.ws.sendText(JSON.stringify({ t:'inventory', items: invGet(killer.name) })); } catch {}
+    try { if (victim.ws) victim.ws.sendText(JSON.stringify({ t:'inventory', items: invGet(victim.name) })); } catch {}
   }
   findSpawn(minLen){
     const need = Math.max(START_LEN, minLen || 0) + 2;
@@ -982,6 +1115,7 @@ class Room {
     const len = p.startLen || START_LEN;
     for (let i=0;i<len;i++) p.body.push({x:c.x-i, y:c.y});
     p.dir='right'; p.queue=[]; p.alive=true; p.score=0; p.deathReason='';
+    p.usedItems = new Set(); p.burst = 0; p.ghost = 0;
   }
 
   // —— 主循环（和旧版 step 完全一致，只是移到实例方法） ——
@@ -1037,16 +1171,29 @@ class Room {
       const idx = this.foods.findIndex(f=>f.x===p.newHead.x&&f.y===p.newHead.y);
       if (idx>=0) eats.set(p.id, idx);
     }
+    // 加速卡：本回合多爬一格（目标格空着才生效）
+    for (const p of this.players.values()){
+      if (!p.alive||dead.has(p.id)||!p.burst) continue;
+      p.burst = 0;
+      const d2 = DIRS[p.dir];
+      const h2 = { x: p.newHead.x + d2.x, y: p.newHead.y + d2.y };
+      if (this.cellFreeFor(h2)) p.newHead2 = h2;
+    }
     const bodyCells = new Map();
     for (const p of this.players.values()){
       if (!p.alive||dead.has(p.id)) continue;
       const keep = eats.has(p.id) ? p.body.length : p.body.length-1;
       for (let i=0;i<keep;i++) bodyCells.set(p.body[i].x+','+p.body[i].y, p.id);
     }
+    const killerOf = new Map(); // 死者 id -> 撞死他的那条蛇的 owner
     for (const p of this.players.values()){
       if (!p.alive||dead.has(p.id)) continue;
       const owner = bodyCells.get(p.newHead.x+','+p.newHead.y);
-      if (owner !== undefined) dead.set(p.id, owner===p.id ? 'deadSelf' : 'deadOther');
+      if (owner !== undefined){
+        if (p.ghost){ p.ghost = 0; continue; } // 穿墙卡：这一格身体直接穿过去
+        dead.set(p.id, owner===p.id ? 'deadSelf' : 'deadOther');
+        if (owner !== p.id) killerOf.set(p.id, owner);
+      }
     }
     for (const p of this.players.values()){
       if (!p.alive) continue;
@@ -1055,10 +1202,17 @@ class Room {
         p.deathReason = dead.get(p.id);
         if (!p.isBot) updateScore(p.name, p.score); // 死亡时持久化分数（机器人不上榜）
         this.dropFoodFromBody(p); // 死亡掉落食物
+        try { this.handleKillDrop(p, killerOf.get(p.id)); } catch {} // 击杀有概率夺走一件道具
+        p.burst = 0; p.ghost = 0; p.newHead2 = null;
       } else {
         p.body.unshift(p.newHead);
         if (eats.has(p.id)) p.score++;
         else p.body.pop();
+        if (p.newHead2){ // 加速卡的第二格
+          p.body.unshift(p.newHead2);
+          p.body.pop();
+          p.newHead2 = null;
+        }
       }
     }
     for (const idx of [...eats.values()].sort((a,b)=>b-a)) this.foods.splice(idx,1);
@@ -1583,6 +1737,7 @@ async function handleApi(req, res, urlPath){
     if (!a || !verifyPass(p, a.salt, a.hash)) return sendJSON(res,401,{ok:false,msg:'密码不对，注销失败'});
     accounts.delete(u);
     saveUsers();
+    try { passkey.dropUser(u); } catch {}
     cleanupSocial(u);
     cleanupGroups(u);
     leaderboard = leaderboard.filter(x=>x.u!==u);
@@ -1664,6 +1819,31 @@ async function handleApi(req, res, urlPath){
     if (!isGuest(u)) { accounts.set(u, a); saveUsers(); }
     return sendJSON(res, 200, {ok:true, skin:sk.id});
   }
+  // —— 道具：背包 / 兑换卡密 / 局内使用 ——
+  if (req.method === 'GET' && urlPath === '/api/inventory'){
+    const u = authFromReq(req);
+    if (!u) return sendJSON(res, 401, {ok:false,msg:'未登录'});
+    return sendJSON(res, 200, {ok:true, items: invGet(u), skus: ITEM_SKUS, names: ITEM_NAMES, prices: ITEM_PRICES, total: invTotal(u)});
+  }
+  if (req.method === 'POST' && urlPath === '/api/redeem'){
+    const u = authFromReq(req);
+    if (!u) return sendJSON(res, 401, {ok:false,msg:'未登录'});
+    if (isGuest(u)) return sendJSON(res, 403, {ok:false,msg:'游客不能用卡密，注册个账号再来', key:'guestNoItem'});
+    const body = await readBody(req);
+    if (!body) return sendJSON(res, 400, {ok:false,msg:'请求格式错误'});
+    const r = redeemCode(body.code, u);
+    if (!r.ok) return sendJSON(res, 400, r);
+    return sendJSON(res, 200, r);
+  }
+  if (req.method === 'POST' && urlPath === '/api/use-item'){
+    const u = authFromReq(req);
+    if (!u) return sendJSON(res, 401, {ok:false,msg:'未登录'});
+    const body = await readBody(req);
+    if (!body) return sendJSON(res, 400, {ok:false,msg:'请求格式错误'});
+    const r = useItemFor(u, String(body.sku || ''));
+    if (!r.ok) return sendJSON(res, 400, r);
+    return sendJSON(res, 200, r);
+  }
   // 用 Cookie 换一个能用的 token：页面读不到 httpOnly Cookie 时靠它恢复 WebSocket 身份
   if (req.method === 'GET' && urlPath === '/api/platform'){
     return sendJSON(res, 200, {ok:true, platform:detectPlatform(req.headers['user-agent']), ua:String(req.headers['user-agent'] || '').slice(0, 240)}, {'Cache-Control':'no-store'});
@@ -1718,6 +1898,10 @@ async function handleApi(req, res, urlPath){
 
   // —— 第三方快捷登录（start / callback / exchange）——
   if (urlPath.startsWith('/api/oauth/')) return handleOauth(req, res, urlPath);
+  if (urlPath.startsWith('/api/passkey/')) {
+    const handled = await passkey.handle(req, res, urlPath);
+    if (handled !== false) return handled;
+  }
 
   // —— 手机号验证码：发送 ——
   if (req.method === 'POST' && urlPath === '/api/sms/send'){
@@ -2028,6 +2212,7 @@ async function handleApi(req, res, urlPath){
     const acc = accounts.get(me);
     accounts.delete(me);
     accounts.set(nu, acc);
+    try { passkey.renameUser(me, nu); } catch {}
     // 2) 排行榜
     for (const e of leaderboard) if (e.u === me) e.u = nu;
     // 3) 登录态：token 不变，只把指向改掉，前端不用重新登录
@@ -2085,6 +2270,7 @@ async function handleApi(req, res, urlPath){
     if (isOfficial(u)) return sendJSON(res, 403, {ok:false,msg:'官方账号不允许注销'});
     banAccount(accounts.get(u));   // 管理员删号也进黑名单
     accounts.delete(u);
+    try { passkey.dropUser(u); } catch {}
     saveUsers();
     cleanupSocial(u);
     cleanupGroups(u);
@@ -2335,6 +2521,46 @@ class WSSocket {
 // ============================================================
 //  消息处理（auth → 房间 → 游戏）
 // ============================================================
+// —— 局内使用道具：HTTP /api/use-item 和 WebSocket 都走这里 ——
+const ITEM_MAX_ROOM = 5; // 房间超过这么多人就不许用道具，人多了乱用不公平
+function socketOfPlayer(username){
+  const set = socketsByUser.get(username);
+  if (!set) return null;
+  for (const ws of set) if (ws.room && ws.playerId) return ws;
+  return null;
+}
+function useItemFor(username, sku){
+  if (!ITEM_SKUS.includes(sku)) return { ok:false, key:'noSuchItem', msg:'没有这个道具' };
+  const ws = socketOfPlayer(username);
+  if (!ws) return { ok:false, key:'notInRoom', msg:'要先进房间才能用道具' };
+  const room = ws.room, p = room.players.get(ws.playerId);
+  if (!p) return { ok:false, key:'notInRoom', msg:'要先进房间才能用道具' };
+  if (room.players.size > ITEM_MAX_ROOM)
+    return { ok:false, key:'roomTooBig', msg:'房间超过 ' + ITEM_MAX_ROOM + ' 人时不能用道具' };
+  if (!p.usedItems) p.usedItems = new Set();
+  if (p.usedItems.has(sku))
+    return { ok:false, key:'itemUsedThisLife', msg:'这一条命里' + ITEM_NAMES[sku] + '已经用过一次了' };
+  if ((invGet(username)[sku] || 0) < 1)
+    return { ok:false, key:'noItem', msg:'你的' + ITEM_NAMES[sku] + '用完了，去商店再买一张' };
+  if (sku === 'revive' && p.alive)
+    return { ok:false, key:'stillAlive', msg:'还活着，死了才能用复活卡' };
+  if (!invTake(username, sku, 1)) return { ok:false, key:'noItem', msg:'你的' + ITEM_NAMES[sku] + '用完了' };
+  if (sku === 'revive'){
+    room.resetPlayer(p);
+    p.body = p.body.slice(0, 3); // 复活身体只有 3 节，别想靠复活卡变强
+  } else if (sku === 'speed'){
+    p.burst = 1;
+  } else {
+    p.ghost = 1;
+  }
+  if (!p.usedItems) p.usedItems = new Set();
+  p.usedItems.add(sku);
+  const tail = sku === 'revive' ? '，原地复活了（身体 3 节）' : sku === 'speed' ? '，下一回合多爬一格' : '，下一回合能穿一格身体';
+  room.broadcast(JSON.stringify({ t:'sys', msg: username + ' 用了一张' + ITEM_NAMES[sku] + tail, key:'itemUsed', args:{ name:username, sku, item:ITEM_NAMES[sku] } }));
+  try { p.ws.sendText(JSON.stringify({ t:'inventory', items: invGet(username), left: invGet(username)[sku] || 0 })); } catch {}
+  return { ok:true, sku, name: ITEM_NAMES[sku], left: invGet(username)[sku] || 0, items: invGet(username) };
+}
+
 function handleWsMessage(ws, text){
   let msg;
   try { msg = JSON.parse(text); } catch { return; }
@@ -2487,6 +2713,15 @@ function handleWsMessage(ws, text){
   }
   if (msg.t === 'respawn'){
     if (player && !player.alive) room.resetPlayer(player);
+    return;
+  }
+  if (msg.t === 'use_item'){
+    const r = useItemFor(ws.user, String(msg.sku || ''));
+    if (!r.ok) ws.sendText(JSON.stringify({ t:'sys', msg:r.msg, key:r.key }));
+    return;
+  }
+  if (msg.t === 'inventory'){
+    ws.sendText(JSON.stringify({ t:'inventory', items: invGet(ws.user) }));
     return;
   }
   if (msg.t === 'ping'){

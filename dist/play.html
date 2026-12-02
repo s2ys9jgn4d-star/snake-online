@@ -133,6 +133,7 @@ try {
           <span><span data-i18n="agreePrefix">我已阅读并同意</span><a href="terms.html#terms" target="_blank" rel="noopener" data-i18n="termsLink">《服务条款》</a><span data-i18n="andWord">和</span><a href="terms.html#privacy" target="_blank" rel="noopener" data-i18n="privacyLink">《隐私政策》</a><span data-i18n="agreeSuffix"></span></span>
         </label>
         <button id="authBtn">登录</button>
+        <button id="passkeyLoginBtn" type="button" class="guest-btn" style="margin-top:8px">🔐 用通行密钥登录</button>
         <p id="authErr" class="error"></p>
         <button id="guestBtn" type="button" class="guest-btn">🎮 <span data-i18n="guestBtn">游客试玩</span></button>
         <p class="guest-note" data-i18n="guestNote">没邮箱也能玩：加入房间即可，不保存记录</p>
@@ -224,6 +225,15 @@ try {
 
         <h3 style="margin-top:16px" data-i18n="rank">🏆 排行榜 Top 20</h3>
         <ol id="rankList"></ol>
+        <div class="bag-block">
+        <h3 style="margin-top:14px">🎒 道具背包</h3>
+        <div class="bag-grid" data-bag><p class="muted" style="font-size:12px">登录后显示</p></div>
+        <div class="bag-redeem">
+          <input class="bag-code" maxlength="14" placeholder="卡密 8LJ6-AK6W-MJLV" autocomplete="off">
+          <button type="button" class="bag-btn">兑换</button>
+        </div>
+        <p class="bag-tip muted" style="font-size:12px;margin:6px 0 0"></p>
+      </div>
       </div>
     </div>
   </div>
@@ -356,6 +366,16 @@ try {
         <input id="roomChatInput" maxlength="200" placeholder="聊天（按 Enter 发送）" data-i18n-ph="roomChatPh">
       </div>
 
+      <div class="bag-block">
+        <h3 style="margin-top:14px">🎒 道具背包</h3>
+        <div class="bag-grid" data-bag><p class="muted" style="font-size:12px">登录后显示</p></div>
+        <div class="bag-redeem">
+          <input class="bag-code" maxlength="14" placeholder="卡密 8LJ6-AK6W-MJLV" autocomplete="off">
+          <button type="button" class="bag-btn">兑换</button>
+        </div>
+        <p class="bag-tip muted" style="font-size:12px;margin:6px 0 0"></p>
+      </div>
+
       <h3 style="margin-top:14px" data-i18n="settings">⚙️ 设置</h3>
       <div class="speed-row" id="speedRow2">
         <button type="button" class="speed-btn" data-ms="300" data-i18n="slow">慢</button>
@@ -364,6 +384,10 @@ try {
         <button type="button" class="speed-btn" data-ms="50" data-i18n="ultra">超</button>
       </div>
       <p class="muted" id="serverAddr"></p>
+      <div style="margin-top:10px">
+        <button id="passkeyAddBtn" type="button" class="ghost-btn" style="width:100%">🔐 给这个账号加通行密钥</button>
+        <p class="muted" id="passkeyTip" style="font-size:12px;margin-top:6px"></p>
+      </div>
     </aside>
   </div>
 

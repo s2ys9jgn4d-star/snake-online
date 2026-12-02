@@ -416,6 +416,170 @@ function applyGuestUI(){
   if (btn) btn.disabled = isGuestUser;
 }
 
+// ================= 通行密钥（Passkey / WebAuthn） =================
+function b64u(buf){ let bin=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function unb64u(str){ let s=String(str).replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; }
+function pkSupported(){ return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials); }
+
+async function passkeyRegister(){
+  const tip = document.getElementById('passkeyTip');
+  const say = t2 => { if (tip) tip.textContent = t2; };
+  if (!pkSupported()) return say('这个地址用不了通行密钥：要 https 或 localhost');
+  if (!authUser) return say('先登录再添加');
+  say('正在启动…');
+  try {
+    const begin = await api('/api/passkey/register/begin', { method:'POST', body:'{}' });
+    if (!begin.ok) return say(begin.msg || '启动失败');
+    const pk = begin.publicKey;
+    pk.challenge = unb64u(pk.challenge);
+    pk.user.id = unb64u(pk.user.id);
+    pk.excludeCredentials = (pk.excludeCredentials||[]).map(c => ({ ...c, id: unb64u(c.id) }));
+    const cred = await navigator.credentials.create({ publicKey: pk });
+    const att = cred.response;
+    const fin = await api('/api/passkey/register/finish', {
+      method:'POST',
+      body: JSON.stringify({
+        flowId: begin.flowId,
+        clientDataJSON: b64u(att.clientDataJSON),
+        attestationObject: b64u(att.attestationObject),
+        transports: att.getTransports ? att.getTransports() : [],
+        name: '这台设备 · ' + new Date().toLocaleDateString()
+      })
+    });
+    say(fin.ok ? '✅ 已添加，以后可以免密码登录' : ('失败：' + (fin.msg||'')));
+  } catch (e) {
+    say(e && e.name === 'NotAllowedError' ? '取消了' : ('失败：' + (e.name||e.message||e)));
+  }
+}
+
+async function passkeyLogin(){
+  const u = $('authUser').value.trim();
+  $('authErr').textContent = '';
+  if (!u) { $('authErr').textContent = '先填用户名'; return; }
+  if (!pkSupported()) { $('authErr').textContent = '这个地址用不了通行密钥：要 https 或 localhost'; return; }
+  try {
+    const begin = await api('/api/passkey/login/begin', { method:'POST', body: JSON.stringify({ u }) });
+    if (!begin.ok) { $('authErr').textContent = begin.msg || '启动失败'; return; }
+    const pk = begin.publicKey;
+    pk.challenge = unb64u(pk.challenge);
+    pk.allowCredentials = (pk.allowCredentials||[]).map(c => ({ ...c, id: unb64u(c.id) }));
+    const cred = await navigator.credentials.get({ publicKey: pk });
+    const r = cred.response;
+    const fin = await api('/api/passkey/login/finish', {
+      method:'POST',
+      body: JSON.stringify({
+        u, flowId: begin.flowId, rawId: b64u(cred.rawId),
+        clientDataJSON: b64u(r.clientDataJSON),
+        authenticatorData: b64u(r.authenticatorData),
+        signature: b64u(r.signature),
+        userHandle: r.userHandle ? b64u(r.userHandle) : null
+      })
+    });
+    if (!fin.ok) { $('authErr').textContent = fin.msg || '登录失败'; return; }
+    authToken = fin.token; authUser = fin.user;
+    localStorage.setItem('snakeToken', authToken);
+    localStorage.setItem('snakeUser', authUser);
+    enterLobby();
+  } catch (e) {
+    $('authErr').textContent = (e && e.name === 'NotAllowedError') ? '取消了' : ('失败：' + (e.name||e.message||e));
+  }
+}
+
+(function(){
+  const addBtn = document.getElementById('passkeyAddBtn');
+  const loginBtn = document.getElementById('passkeyLoginBtn');
+  if (addBtn) addBtn.addEventListener('click', passkeyRegister);
+  if (loginBtn) loginBtn.addEventListener('click', passkeyLogin);
+  if (!pkSupported()){
+    if (addBtn) addBtn.style.display = 'none';
+    if (loginBtn) loginBtn.style.display = 'none';
+  }
+})();
+// =================================================================
+
+// ================= 道具背包 =================
+const BAG_META = {
+  revive:  { icon:'💖', name:'复活卡' },
+  speed:   { icon:'⚡', name:'加速卡' },
+  through: { icon:'🌀', name:'穿墙卡' }
+};
+let bagData = null;
+
+function bagTip(t2){
+  document.querySelectorAll('.bag-tip').forEach(p => { p.textContent = t2; });
+}
+
+async function loadBag(retry){
+  const boxes = document.querySelectorAll('[data-bag]');
+  if (!boxes.length) return;
+  if (!authUser){
+    boxes.forEach(b => { b.innerHTML = '<p class="muted" style="font-size:12px">登录后显示</p>'; });
+    return;
+  }
+  try {
+    const r = await api('/api/inventory');
+    if (!r.ok){
+      if (retry || bagData) return;              // 已有数据就别拿错误覆盖界面
+      bagTip(r.msg || '读取失败');
+      setTimeout(() => loadBag(true), 1200);      // 服务器地址探测完再试一次
+      return;
+    }
+    bagData = r;
+    renderBag();
+  } catch { if (!retry && !bagData) bagTip('背包读取失败'); }
+}
+
+function renderBag(){
+  if (!bagData) return;
+  const items = bagData.items || {};
+  const html = Object.keys(BAG_META).map(sku => {
+    const m = BAG_META[sku], n = items[sku] || 0;
+    return '<button class="bag-item' + (n ? '' : ' empty') + '" data-sku="' + sku + '"' + (n ? '' : ' disabled') + '>' +
+      '<span class="bag-ic">' + m.icon + '</span>' +
+      '<span class="bag-nm">' + m.name + '</span>' +
+      '<span class="bag-num">' + n + '</span></button>';
+  }).join('');
+  document.querySelectorAll('[data-bag]').forEach(box => {
+    box.innerHTML = html;
+    box.querySelectorAll('.bag-item').forEach(b => b.addEventListener('click', () => useBagItem(b.dataset.sku)));
+  });
+  if ((bagData.total || 0) === 0) bagTip('背包空的，用卡密换点道具');
+  else bagTip('开打后点一下就用，每种每命限 1 次');
+}
+
+function useBagItem(sku){
+  if (!authUser) return bagTip('先登录');
+  if (!ws || ws.readyState !== 1) return bagTip('进房间开打后才能用');
+  sendWS({ t:'use_item', sku });
+  bagTip('已发送：' + ((BAG_META[sku] || {}).name || sku));
+  setTimeout(loadBag, 500);
+}
+
+async function redeemCodeUI(inp, btn){
+  const code = (inp && inp.value || '').trim().toUpperCase();
+  if (!code) return bagTip('先输入卡密');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/redeem', { method:'POST', body: JSON.stringify({ code }) });
+    if (r.ok){
+      if (inp) inp.value = '';
+      await loadBag();
+      bagTip('✅ 兑换成功，背包 +1');
+    } else bagTip('❌ ' + (r.msg || '兑换失败'));
+  } catch { bagTip('❌ 网络错误'); }
+  if (btn) btn.disabled = false;
+}
+
+(function(){
+  document.querySelectorAll('.bag-btn').forEach(btn => {
+    const inp = btn.parentElement.querySelector('.bag-code');
+    btn.addEventListener('click', () => redeemCodeUI(inp, btn));
+    if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') redeemCodeUI(inp, btn); });
+  });
+  loadBag();
+})();
+// =============================================
+
 $('logoutBtn').addEventListener('click', () => {
   localStorage.removeItem('snakeToken');
   localStorage.removeItem('snakeUser');
@@ -863,7 +1027,7 @@ $('dmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendDm();
 $('dmClose').addEventListener('click', () => { $('dmBox').classList.add('hidden'); dmWith = null; });
 $('playerSearch').addEventListener('input', renderPlayers);
 
-function enterLobby(){ connectWs(); }
+function enterLobby(){ connectWs(); loadBag(); }
 
 function sendWS(obj){ if (ws && ws.readyState===1) ws.send(JSON.stringify(obj)); }
 
