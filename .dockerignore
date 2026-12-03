@@ -1,0 +1,13 @@
+# 构建镜像时不用打进上下文的东西
+.git
+node_modules
+worker
+ios
+android
+pack
+pack-base
+release
+cf-pages
+public
+*.log
+.DS_Store
