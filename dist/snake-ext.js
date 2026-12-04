@@ -12,7 +12,7 @@
 (function (Scratch) {
   'use strict';
 
-  const DEFAULT_PAGE = 'https://snake-downloads.pages.dev/play.html';
+  const DEFAULT_PAGE = 'https://snake-online.up.railway.app/play/login';
 
   let overlay = null; // DOM 全屏覆盖层，null 表示没打开
 

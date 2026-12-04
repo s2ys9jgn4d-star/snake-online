@@ -785,7 +785,7 @@ async function handleOauth(req, res, urlPath){
       const ru = new URL(ret);
       if (!/^https?:$/.test(ru.protocol) || !OAUTH_RETURN_HOSTS.has(ru.hostname)) ret = '';
     } catch (_) { ret = ''; }
-    if (!ret) ret = OAUTH_BASE + '/mobile.html';
+    if (!ret) ret = OAUTH_BASE + '/mobile/login';
 
     const state = crypto.randomBytes(16).toString('hex');
     oauthStates.set(state, { p, ret, exp: Date.now() + 5 * 60 * 1000 });
@@ -807,7 +807,7 @@ async function handleOauth(req, res, urlPath){
   const state = String(new URL(req.url, 'http://x').searchParams.get('state') || '');
   const ent = oauthStates.get(state);
   oauthStates.delete(state);
-  if (!ent || ent.exp < Date.now() || ent.p !== p) return oauthRedirect(res, OAUTH_BASE + '/mobile.html?oauth=state');
+  if (!ent || ent.exp < Date.now() || ent.p !== p) return oauthRedirect(res, OAUTH_BASE + '/mobile/login?oauth=state');
   const ret = ent.ret;
   const q = new URL(req.url, 'http://x').searchParams;
   if (q.get('error')) return oauthBack(res, ret, 'denied');
@@ -2839,6 +2839,12 @@ const server = http.createServer(async (req, res) => {
   if (urlPath.startsWith('/api/')) return handleApi(req, res, urlPath);
 
   if (urlPath === '/') urlPath = '/index.html';
+  // 旧的单页入口已废弃：/play.html、/mobile.html 一律跳到路径式地址
+  // 注意要放在下面的 rewrite 之前，否则 /play/login → /play.html 会被自己 301 成死循环
+  if (urlPath === '/play.html' || urlPath === '/mobile.html'){
+    res.writeHead(301, { Location: urlPath === '/play.html' ? '/play/login' : '/mobile/login', 'Cache-Control': 'no-cache' });
+    return res.end();
+  }
   // 路径式路由：/play/login、/play/room/房间名 都交给同一个单页应用
   // 手机版同理，/mobile/home、/mobile/room/房间名 → mobile.html
   if (urlPath === '/play' || urlPath.indexOf('/play/') === 0) urlPath = '/play.html';

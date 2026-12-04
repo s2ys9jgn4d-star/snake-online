@@ -40,4 +40,4 @@ $SSH "crontab -l 2>/dev/null | grep -v 'snake-online/server.js' > /tmp/cron.snak
 echo "⑥ 本地探活"
 curl -s -o /dev/null -w "http://$HOST:$APP_PORT/api/scores => %{http_code}\n" -m 8 "http://$HOST:$APP_PORT/api/scores" || true
 
-echo "完成。浏览器打开 http://$HOST:$APP_PORT/play.html"
+echo "完成。浏览器打开 http://$HOST:$APP_PORT/play/login"
