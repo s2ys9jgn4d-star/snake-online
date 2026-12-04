@@ -1542,12 +1542,16 @@
     list = root.querySelectorAll('[data-i18n]');
     for (i = 0; i < list.length; i++){
       el = list[i];
-      el.textContent = t(el.getAttribute('data-i18n'));
+      var k1 = el.getAttribute('data-i18n');
+      var v1 = t(k1);
+      if (v1 !== k1 || !el.textContent.trim()) el.textContent = v1;
     }
     list = root.querySelectorAll('[data-i18n-ph]');
     for (i = 0; i < list.length; i++){
       el = list[i];
-      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph')));
+      var k2 = el.getAttribute('data-i18n-ph');
+      var v2 = t(k2);
+      if (v2 !== k2 || !el.getAttribute('placeholder')) el.setAttribute('placeholder', v2);
     }
     list = root.querySelectorAll('[data-i18n-title]');
     for (i = 0; i < list.length; i++){
