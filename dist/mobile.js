@@ -384,6 +384,56 @@ function saveAuth(r){
   enterLobby();
 }
 
+// ================= 通行密钥（Passkey / WebAuthn） =================
+function pkB64u(buf){ let bin=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function pkUnb64u(str){ let s=String(str).replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; }
+function pkSupported(){ return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials); }
+
+async function passkeyLogin(){
+  const u = ($('authUser') && $('authUser').value || '').trim();
+  if ($('authErr')) $('authErr').textContent = '';
+  if (!u) { if ($('authErr')) $('authErr').textContent = t('pkNoUser'); return; }
+  if (!pkSupported()) { if ($('authErr')) $('authErr').textContent = t('pkNotSecure'); return; }
+  if ($('passkeyLoginBtn')) $('passkeyLoginBtn').disabled = true;
+  try {
+    const begin = await api('/api/passkey/login/begin', { method:'POST', body: JSON.stringify({ u }) });
+    if (!begin.ok) { $('authErr').textContent = begin.msg || t('pkStartFail'); return; }
+    const pk = begin.publicKey;
+    pk.challenge = pkUnb64u(pk.challenge);
+    pk.allowCredentials = (pk.allowCredentials||[]).map(c => ({ ...c, id: pkUnb64u(c.id) }));
+    const cred = await navigator.credentials.get({ publicKey: pk });
+    const r = cred.response;
+    const fin = await api('/api/passkey/login/finish', {
+      method:'POST',
+      body: JSON.stringify({
+        u, flowId: begin.flowId, rawId: pkB64u(cred.rawId),
+        clientDataJSON: pkB64u(r.clientDataJSON),
+        authenticatorData: pkB64u(r.authenticatorData),
+        signature: pkB64u(r.signature),
+        userHandle: r.userHandle ? pkB64u(r.userHandle) : null
+      })
+    });
+    if (!fin.ok) { $('authErr').textContent = fin.msg || t('pkLoginFail'); return; }
+    saveAuth(fin);
+  } catch (e) {
+    console.warn('[passkey login]', e);
+    const nm = (e && e.name) || '';
+    if (nm === 'NotAllowedError') $('authErr').textContent = t('pkNotAllowed');
+    else if (nm === 'SecurityError') $('authErr').textContent = t('pkDomainFail') + (e.message || '');
+    else $('authErr').textContent = t('pkFail') + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : '');
+  } finally {
+    if ($('passkeyLoginBtn')) $('passkeyLoginBtn').disabled = false;
+  }
+}
+
+(function(){
+  const btn = document.getElementById('passkeyLoginBtn');
+  if (!btn) return;
+  btn.addEventListener('click', passkeyLogin);
+  if (!pkSupported()) btn.style.display = 'none';
+})();
+// =================================================================
+
 $('logoutBtn').addEventListener('click', () => {
   localStorage.removeItem('snakeToken'); localStorage.removeItem('snakeUser');
   authToken = null; authUser = null;
