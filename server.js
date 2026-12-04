@@ -2839,6 +2839,10 @@ const server = http.createServer(async (req, res) => {
   if (urlPath.startsWith('/api/')) return handleApi(req, res, urlPath);
 
   if (urlPath === '/') urlPath = '/index.html';
+  // 路径式路由：/play/login、/play/room/房间名 都交给同一个单页应用
+  // 手机版同理，/mobile/home、/mobile/room/房间名 → mobile.html
+  if (urlPath === '/play' || urlPath.indexOf('/play/') === 0) urlPath = '/play.html';
+  else if (urlPath === '/mobile' || urlPath.indexOf('/mobile/') === 0) urlPath = '/mobile.html';
   // 安装包直连 GitHub Releases，本站只回一个 302，不产生流量
   const asset = RELEASE_ASSET[path.basename(urlPath)];
   if (asset){

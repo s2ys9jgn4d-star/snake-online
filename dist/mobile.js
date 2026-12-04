@@ -102,17 +102,21 @@ async function api(path, opts={}){
 }
 
 let authTab = 'login';
+function setAuthTab(tab){
+  authTab = tab === 'register' ? 'register' : 'login';
+  document.querySelectorAll('.auth-tabs .tab').forEach(x => x.classList.toggle('active', x.dataset.tab === authTab));
+  if ($('authBtn')) $('authBtn').textContent = authTab === 'login' ? t('login') : t('register');
+  if ($('authErr')) $('authErr').textContent = '';
+  applyRegExtra();
+  if ($('authPass')) $('authPass').autocomplete = authTab === 'login' ? 'current-password' : 'new-password';
+  if (authTab === 'register') refreshMailReady();
+}
 $('authBtn').addEventListener('click', doAuth);
 $('authPass').addEventListener('keydown', e => { if (e.key==='Enter') doAuth(); });
 document.querySelectorAll('.auth-tabs .tab').forEach(b => {
   b.addEventListener('click', () => {
-    authTab = b.dataset.tab;
-    document.querySelectorAll('.auth-tabs .tab').forEach(x => x.classList.toggle('active', x===b));
-    $('authBtn').textContent = authTab === 'login' ? t('login') : t('register');
-    $('authErr').textContent = '';
-    applyRegExtra();
-    $('authPass').autocomplete = authTab === 'login' ? 'current-password' : 'new-password';
-    if (authTab === 'register') refreshMailReady();
+    setAuthTab(b.dataset.tab);
+    try { Router.to(authTab === 'register' ? '/signup' : '/login'); } catch (_) {}
   });
 });
 
@@ -386,6 +390,7 @@ $('logoutBtn').addEventListener('click', () => {
   isGuestUser = false; applyGuestUI();
   if (ws) ws.close(); ws = null;
   showPanel('auth');
+  if (window.Router) Router.logout();
 });
 
 // 注销账号：密码确认后永久删除
@@ -471,6 +476,7 @@ async function handleOauthReturn(){
   showPanel('auth');
   setupHcaptcha();
   setupOauth();
+  if (window.Router) Router.ready(false);
 })();
 
 // —— Cookie 提示条：只问一次，选择记在本地 ——
@@ -571,6 +577,7 @@ function onAuthOk(user){
   startSocialPoll();
   showPanel('lobby');
   refreshRooms();
+  if (window.Router) Router.ready(true);
 }
 
 // 好友/玩家面板定时刷新：WS 推送可能因为断线或页面在后台而错过，靠轮询兜底
@@ -720,6 +727,7 @@ function onPresence(user, online){
 
 // —— 私聊（手机上是底部抽屉）——
 function openDm(user){
+  if (window.Router) Router.dm(user);
   dmWith = user;
   $('dmTitle').textContent = '💬 ' + user;
   $('dmMsgs').innerHTML = '<div class="empty-tip">' + escHtml(t('loading')) + '</div>';
@@ -795,7 +803,7 @@ async function sendDm(){
 }
 $('dmSend').addEventListener('click', sendDm);
 $('dmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendDm(); });
-$('dmClose').addEventListener('click', () => { $('dmBox').classList.add('hidden'); dmWith = null; });
+$('dmClose').addEventListener('click', () => { $('dmBox').classList.add('hidden'); dmWith = null; if (window.Router) Router.dmClosed(); });
 $('playerSearch').addEventListener('input', renderPlayers);
 
 // ============================================================
@@ -805,6 +813,7 @@ $('refreshRooms').addEventListener('click', refreshRooms);
 function refreshRooms(){ sendWS({t:'list_rooms'}); }
 
 function renderRooms(items){
+  if (window.Router) Router.rooms(items);
   lastRooms = items; roomsLoaded = true;
   const el = $('roomList');
   if (!items.length){ el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px;text-align:center">' + escHtml(t('noRooms')) + '</div>'; return; }
@@ -852,6 +861,7 @@ function onJoinedRoom(msg){
   $('menu').classList.remove('hidden');
   $('dead').classList.add('hidden');
   showPanel('game');
+  if (window.Router) Router.joined(msg.solo ? '' : msg.roomName);
 }
 
 $('enterBtn').addEventListener('click', () => {
@@ -1268,6 +1278,7 @@ if ($('leaveBtn')) $('leaveBtn').addEventListener('click', () => {
   players.clear(); wsPlayerId = null;
   showPanel('lobby');
   refreshRooms();
+  if (window.Router) Router.left();
 });
 
 
@@ -1306,7 +1317,7 @@ function toggleMutePeer(id){
 }
 
 function micLabel(){
-  const txt = micOn ? '🔴 关麦' : '🎤 开麦';
+  const txt = micOn ? t('micOff') : t('micOn');
   const b = $('micBtn'); if (b) b.textContent = txt;
   const fab = $('micFab');
   if (fab){
@@ -1315,7 +1326,7 @@ function micLabel(){
   }
   const s = $('silenceBtn');
   if (s){
-    s.textContent = masterMuted ? '🔇 队友已静音' : '🔊 队友有声';
+    s.textContent = masterMuted ? t('silenceOff') : t('silenceOn');
     s.style.background = masterMuted ? '#7d2f2f' : '';
     s.style.color = masterMuted ? '#fff' : '';
   }
@@ -1341,8 +1352,8 @@ async function toggleMic(){
     });
   } catch (e){
     const n = e && e.name;
-    showToast(n === 'NotAllowedError' ? '麦克风被拒绝了，去设置里允许一下' :
-              n === 'NotFoundError' ? '没找到麦克风' : '打不开麦克风');
+    showToast(n === 'NotAllowedError' ? t('micDenied') :
+              n === 'NotFoundError' ? t('micNoDevice') : t('micFail'));
     return;
   }
   micOn = true; micLabel();

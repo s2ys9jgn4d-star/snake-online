@@ -118,18 +118,23 @@ window.SNAKE = { api, token: () => authToken, user: () => authUser, isGuest: () 
 
 // —— 登录/注册标签切换 ——
 let authTab = 'login';
+function setAuthTab(tab){
+  authTab = tab === 'register' ? 'register' : 'login';
+  document.querySelectorAll('.auth-tabs .tab').forEach(x => x.classList.toggle('active', x.dataset.tab === authTab));
+  if ($('authBtn')) $('authBtn').textContent = authTab === 'login' ? t('login') : t('register');
+  if ($('authErr')) $('authErr').textContent = '';
+  applyRegExtra();
+  if ($('authPass')) $('authPass').autocomplete = authTab === 'login' ? 'current-password' : 'new-password';
+  if (authTab === 'register') refreshMailReady();
+}
 $('authBtn').addEventListener('click', doAuthAction);
 $('authPass').addEventListener('keydown', e => { if (e.key==='Enter') doAuthAction(); });
 $('authUser').addEventListener('keydown', e => { if (e.key==='Enter') doAuthAction(); });
 document.querySelectorAll('.auth-tabs .tab').forEach(b => {
   b.addEventListener('click', () => {
-    authTab = b.dataset.tab;
-    document.querySelectorAll('.auth-tabs .tab').forEach(x => x.classList.toggle('active', x===b));
-    $('authBtn').textContent = authTab === 'login' ? t('login') : t('register');
-    $('authErr').textContent = '';
-    applyRegExtra();
-    $('authPass').autocomplete = authTab === 'login' ? 'current-password' : 'new-password';
-    if (authTab === 'register') refreshMailReady();
+    setAuthTab(b.dataset.tab);
+    // 切换标签也换地址，刷新后还停在同一个标签
+    try { Router.to(authTab === 'register' ? '/signup' : '/login'); } catch (_) {}
   });
 });
 
@@ -425,12 +430,12 @@ function pkTip(t2){ document.querySelectorAll('.pk-tip').forEach(p => { p.textCo
 
 async function passkeyRegister(){
   const say = pkTip;
-  if (!pkSupported()) return say('这个地址用不了通行密钥：要 https 或 localhost');
-  if (!authUser) return say('先登录再添加');
-  say('正在启动…');
+  if (!pkSupported()) return say(t('pkNotSecure'));
+  if (!authUser) return say(t('pkLoginFirst'));
+  say(t('pkStarting'));
   try {
     const begin = await api('/api/passkey/register/begin', { method:'POST', body:'{}' });
-    if (!begin.ok) return say(begin.msg || '启动失败');
+    if (!begin.ok) return say(begin.msg || t('pkStartFail'));
     const pk = begin.publicKey;
     pk.challenge = unb64u(pk.challenge);
     pk.user.id = unb64u(pk.user.id);
@@ -444,29 +449,29 @@ async function passkeyRegister(){
         clientDataJSON: b64u(att.clientDataJSON),
         attestationObject: b64u(att.attestationObject),
         transports: att.getTransports ? att.getTransports() : [],
-        name: '这台设备 · ' + new Date().toLocaleDateString()
+        name: t('pkDefault') + ' · ' + new Date().toLocaleDateString()
       })
     });
-    say(fin.ok ? '✅ 已添加，以后可以免密码登录' : ('失败：' + (fin.msg||'')));
+    say(fin.ok ? t('pkAdded') : (t('pkFail') + (fin.msg||'')));
   } catch (e) {
     console.warn('[passkey register]', e);
     const nm = (e && e.name) || '';
-    if (nm === 'NotAllowedError') say('没等到确认：要么点了取消，要么这台机器没有可用的 Touch ID / 钥匙串');
-    else if (nm === 'InvalidStateError') say('这台设备已经绑过这个账号了，直接去登录页用通行密钥登录');
-    else if (nm === 'SecurityError') say('域名校验没过：' + (e.message || ''));
-    else if (nm === 'NotSupportedError') say('当前浏览器不支持通行密钥，换 Safari 或 Chrome 试试');
-    else say('失败：' + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : ''));
+    if (nm === 'NotAllowedError') say(t('pkNotAllowed'));
+    else if (nm === 'InvalidStateError') say(t('pkAlready'));
+    else if (nm === 'SecurityError') say(t('pkDomainFail') + (e.message || ''));
+    else if (nm === 'NotSupportedError') say(t('pkNotSupported'));
+    else say(t('pkFail') + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : ''));
   }
 }
 
 async function passkeyLogin(){
   const u = $('authUser').value.trim();
   $('authErr').textContent = '';
-  if (!u) { $('authErr').textContent = '先填用户名'; return; }
-  if (!pkSupported()) { $('authErr').textContent = '这个地址用不了通行密钥：要 https 或 localhost'; return; }
+  if (!u) { $('authErr').textContent = t('pkNoUser'); return; }
+  if (!pkSupported()) { $('authErr').textContent = t('pkNotSecure'); return; }
   try {
     const begin = await api('/api/passkey/login/begin', { method:'POST', body: JSON.stringify({ u }) });
-    if (!begin.ok) { $('authErr').textContent = begin.msg || '启动失败'; return; }
+    if (!begin.ok) { $('authErr').textContent = begin.msg || t('pkStartFail'); return; }
     const pk = begin.publicKey;
     pk.challenge = unb64u(pk.challenge);
     pk.allowCredentials = (pk.allowCredentials||[]).map(c => ({ ...c, id: unb64u(c.id) }));
@@ -482,7 +487,7 @@ async function passkeyLogin(){
         userHandle: r.userHandle ? b64u(r.userHandle) : null
       })
     });
-    if (!fin.ok) { $('authErr').textContent = fin.msg || '登录失败'; return; }
+    if (!fin.ok) { $('authErr').textContent = fin.msg || t('pkLoginFail'); return; }
     authToken = fin.token; authUser = fin.user;
     localStorage.setItem('snakeToken', authToken);
     localStorage.setItem('snakeUser', authUser);
@@ -490,31 +495,31 @@ async function passkeyLogin(){
   } catch (e) {
     console.warn('[passkey login]', e);
     const nm = (e && e.name) || '';
-    if (nm === 'NotAllowedError') $('authErr').textContent = '没等到确认：可能点了取消，或这台设备没有可用的 Touch ID / 钥匙串';
-    else if (nm === 'SecurityError') $('authErr').textContent = '域名校验没过：' + (e.message || '');
-    else $('authErr').textContent = '失败：' + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : '');
+    if (nm === 'NotAllowedError') $('authErr').textContent = t('pkNotAllowed');
+    else if (nm === 'SecurityError') $('authErr').textContent = t('pkDomainFail') + (e.message || '');
+    else $('authErr').textContent = t('pkFail') + nm + (e.message ? ' · ' + String(e.message).slice(0, 60) : '');
   }
 }
 
 async function loadPasskeyList(){
   const box = document.getElementById('passkeyList');
   if (!box) return;
-  if (!authUser){ box.innerHTML = '<p class="set-tip">登录后才能管理</p>'; return; }
+  if (!authUser){ box.innerHTML = '<p class="set-tip">' + escHtml(t('pkNeedLogin')) + '</p>'; return; }
   try {
     const r = await api('/api/passkey/list');
-    if (!r.ok){ box.innerHTML = '<p class="set-tip">' + (r.msg || '读取失败') + '</p>'; return; }
-    if (!r.items.length){ box.innerHTML = '<p class="set-tip">还没绑通行密钥</p>'; return; }
+    if (!r.ok){ box.innerHTML = '<p class="set-tip">' + escHtml(r.msg || t('pkReadFail')) + '</p>'; return; }
+    if (!r.items.length){ box.innerHTML = '<p class="set-tip">' + escHtml(t('pkNone')) + '</p>'; return; }
     box.innerHTML = r.items.map(it => {
       const d = it.created ? new Date(it.created).toLocaleDateString() : '';
-      return '<div class="pk-row"><span>' + (it.name || '通行密钥') + '<em>' + d + '</em></span>' +
-        '<button type="button" class="pk-del" data-id="' + it.id + '">删除</button></div>';
+      return '<div class="pk-row"><span>' + escHtml(it.name || t('pkDefault')) + '<em>' + d + '</em></span>' +
+        '<button type="button" class="pk-del" data-id="' + it.id + '">' + escHtml(t('pkDelete')) + '</button></div>';
     }).join('');
     box.querySelectorAll('.pk-del').forEach(b => b.addEventListener('click', async () => {
       const rr = await api('/api/passkey/remove', { method:'POST', body: JSON.stringify({ id: b.dataset.id }) });
-      pkTip(rr.ok ? '已删除' : (rr.msg || '删除失败'));
+      pkTip(rr.ok ? t('pkDeleted') : (rr.msg || t('pkReadFail')));
       loadPasskeyList();
     }));
-  } catch { box.innerHTML = '<p class="set-tip">读取失败</p>'; }
+  } catch { box.innerHTML = '<p class="set-tip">' + escHtml(t('pkReadFail')) + '</p>'; }
 }
 
 (function(){
@@ -546,20 +551,20 @@ async function loadBag(retry){
   const boxes = document.querySelectorAll('[data-bag]');
   if (!boxes.length) return;
   if (!authUser){
-    boxes.forEach(b => { b.innerHTML = '<p class="muted" style="font-size:12px">登录后显示</p>'; });
+    boxes.forEach(b => { b.innerHTML = '<p class="muted" style="font-size:12px">' + escHtml(t('bagLoginTip')) + '</p>'; });
     return;
   }
   try {
     const r = await api('/api/inventory');
     if (!r.ok){
       if (retry || bagData) return;              // 已有数据就别拿错误覆盖界面
-      bagTip(r.msg || '读取失败');
+      bagTip(r.msg || t('bagReadFail'));
       setTimeout(() => loadBag(true), 1200);      // 服务器地址探测完再试一次
       return;
     }
     bagData = r;
     renderBag();
-  } catch { if (!retry && !bagData) bagTip('背包读取失败'); }
+  } catch { if (!retry && !bagData) bagTip(t('bagReadFail')); }
 }
 
 function renderBag(){
@@ -569,37 +574,37 @@ function renderBag(){
     const m = BAG_META[sku], n = items[sku] || 0;
     return '<button class="bag-item' + (n ? '' : ' empty') + '" data-sku="' + sku + '"' + (n ? '' : ' disabled') + '>' +
       '<span class="bag-ic">' + m.icon + '</span>' +
-      '<span class="bag-nm">' + m.name + '</span>' +
+      '<span class="bag-nm">' + escHtml(t('item_' + sku) || m.name) + '</span>' +
       '<span class="bag-num">' + n + '</span></button>';
   }).join('');
   document.querySelectorAll('[data-bag]').forEach(box => {
     box.innerHTML = html;
     box.querySelectorAll('.bag-item').forEach(b => b.addEventListener('click', () => useBagItem(b.dataset.sku)));
   });
-  if ((bagData.total || 0) === 0) bagTip('背包空的，用卡密换点道具');
-  else bagTip('开打后点一下就用，每种每命限 1 次');
+  if ((bagData.total || 0) === 0) bagTip(t('bagEmpty'));
+  else bagTip(t('bagUseTip'));
 }
 
 function useBagItem(sku){
-  if (!authUser) return bagTip('先登录');
-  if (!ws || ws.readyState !== 1) return bagTip('进房间开打后才能用');
+  if (!authUser) return bagTip(t('bagNeedLogin'));
+  if (!ws || ws.readyState !== 1) return bagTip(t('bagNeedRoom'));
   sendWS({ t:'use_item', sku });
-  bagTip('已发送：' + ((BAG_META[sku] || {}).name || sku));
+  bagTip(t('bagSent', { name: t('item_' + sku) || ((BAG_META[sku] || {}).name || sku) }));
   setTimeout(loadBag, 500);
 }
 
 async function redeemCodeUI(inp, btn){
   const code = (inp && inp.value || '').trim().toUpperCase();
-  if (!code) return bagTip('先输入卡密');
+  if (!code) return bagTip(t('bagNeedCode'));
   if (btn) btn.disabled = true;
   try {
     const r = await api('/api/redeem', { method:'POST', body: JSON.stringify({ code }) });
     if (r.ok){
       if (inp) inp.value = '';
       await loadBag();
-      bagTip('✅ 兑换成功，背包 +1');
-    } else bagTip('❌ ' + (r.msg || '兑换失败'));
-  } catch { bagTip('❌ 网络错误'); }
+      bagTip(t('bagOk'));
+    } else bagTip(r.msg ? ('❌ ' + r.msg) : t('bagFail'));
+  } catch { bagTip(t('bagNet')); }
   if (btn) btn.disabled = false;
 }
 
@@ -620,6 +625,7 @@ $('logoutBtn').addEventListener('click', () => {
   isGuestUser = false; applyGuestUI();
   ws && ws.close(); ws = null;
   showPanel('auth');
+  if (window.Router) Router.logout();
 });
 
 // 注销账号：密码确认后永久删除
@@ -635,6 +641,7 @@ $('deleteAcctBtn').addEventListener('click', async () => {
       authToken = null; authUser = null;
       ws && ws.close(); ws = null;
       showPanel('auth');
+      if (window.Router) Router.logout();
     } else {
       alert(r.msg || t('deleteFailed'));
     }
@@ -730,6 +737,7 @@ async function handleOauthReturn(){
     showPanel('auth');
     setupHcaptcha();
     setupOauth();
+    if (window.Router) Router.ready(false);
   }
 })();
 
@@ -831,6 +839,7 @@ function onAuthOk(user){
   startSocialPoll();
   showPanel('lobby');
   refreshRooms();
+  if (window.Router) Router.ready(true);
 }
 
 // 好友/玩家面板定时刷新：WS 推送可能因为断线或页面在后台而错过，靠轮询兜底
@@ -983,6 +992,7 @@ function onPresence(user, online){
 // —— 私聊小窗口 ——
 function openDm(user){
   dmWith = user;
+  if (window.Router) Router.dm(user);
   $('dmTitle').textContent = '💬 ' + user;
   $('dmMsgs').innerHTML = '<div class="empty-tip">' + escHtml(t('loading')) + '</div>';
   $('dmBox').classList.remove('hidden');
@@ -1057,7 +1067,7 @@ async function sendDm(){
 }
 $('dmSend').addEventListener('click', sendDm);
 $('dmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendDm(); });
-$('dmClose').addEventListener('click', () => { $('dmBox').classList.add('hidden'); dmWith = null; });
+$('dmClose').addEventListener('click', () => { $('dmBox').classList.add('hidden'); dmWith = null; if (window.Router) Router.dmClosed(); });
 $('playerSearch').addEventListener('input', renderPlayers);
 
 function enterLobby(){ connectWs(); loadBag(); }
@@ -1071,6 +1081,7 @@ $('refreshRooms').addEventListener('click', refreshRooms);
 function refreshRooms(){ sendWS({t:'list_rooms'}); }
 
 function renderRooms(items){
+  if (window.Router) Router.rooms(items);
   lastRooms = items; roomsLoaded = true;
   const el = $('roomList');
   if (!items.length){ el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:12px;text-align:center">' + escHtml(t('noRooms')) + '</div>'; return; }
@@ -1132,6 +1143,7 @@ function onJoinedRoom(msg){
   $('menu').classList.remove('hidden');
   $('dead').classList.add('hidden');
   showPanel('game');
+  if (window.Router) Router.joined(msg.solo ? '' : msg.roomName);
 }
 
 $('enterBtn').addEventListener('click', () => {
@@ -1144,6 +1156,7 @@ $('leaveBtn').addEventListener('click', () => {
   myRoom = null;
   stopMic(true);
   showPanel('lobby');
+  if (window.Router) Router.left();
 });
 
 // ============================================================
@@ -1697,7 +1710,7 @@ function toggleMasterMute(){
 }
 function updateSilenceBtn(){
   const b = $('silenceBtn'); if (!b) return;
-  b.textContent = masterMuted ? '🔇 队友已静音' : '🔊 队友有声';
+  b.textContent = masterMuted ? t('silenceOff') : t('silenceOn');
   b.style.background = masterMuted ? '#7d2f2f' : '';
   b.style.color = masterMuted ? '#fff' : '';
 }
@@ -1711,7 +1724,7 @@ const RTC_CFG = {
 
 function micLabel(){
   const b = $('micBtn'); if (!b) return;
-  b.textContent = micOn ? '🔴 关麦' : '🎤 开麦';
+  b.textContent = micOn ? t('micOff') : t('micOn');
   b.style.background = micOn ? '#2f7d4f' : '';
   b.style.color = micOn ? '#fff' : '';
 }
@@ -1729,9 +1742,9 @@ async function toggleMic(){
     });
   } catch (e){
     const name = e && e.name;
-    showToast(name === 'NotAllowedError' ? '麦克风被拒绝了，先在地址栏允许一下' :
-              name === 'NotFoundError' ? '没找到麦克风设备' :
-              '打不开麦克风：' + ((e && e.message) || e));
+    showToast(name === 'NotAllowedError' ? t('micDenied') :
+              name === 'NotFoundError' ? t('micNoDevice') :
+              t('micFail') + '：' + ((e && e.message) || e));
     return;
   }
   micOn = true; micLabel();

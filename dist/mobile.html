@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<script>if(location.protocol!=="file:"){var b=document.createElement("base");b.href="/";document.head.appendChild(b);}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -243,7 +244,7 @@
     </div>
 
     <!-- 语音快捷按钮（游戏中常驻，点一下开/关麦） -->
-    <button id="micFab" class="mic-fab" title="开麦 / 关麦">🎤</button>
+    <button id="micFab" class="mic-fab" title="开麦 / 关麦" data-i18n-title="micTitle">🎤</button>
 
     <!-- 虚拟方向键 -->
     <div id="vpad">
@@ -262,8 +263,8 @@
       </div>
       <ul id="memberList" class="member-list"></ul>
       <div class="voice-row">
-        <button id="micBtn" class="speed-btn voice-btn">🎤 开麦</button>
-        <button id="silenceBtn" class="speed-btn voice-btn">🔊 队友有声</button>
+        <button id="micBtn" class="speed-btn voice-btn" data-i18n="micOn">🎤 开麦</button>
+        <button id="silenceBtn" class="speed-btn voice-btn" data-i18n="silenceOn">🔊 队友有声</button>
       </div>
 
       <div class="drawer-head" data-i18n="roomChat">💬 房间聊天</div>
@@ -298,6 +299,7 @@
 <script src="i18n.js?v=20261120a"></script>
 <script src="lang-late.js?v=20261121a"></script>
 <script src="richtext.js?v=20261121b"></script>
+<script src="route.js?v=20261204a"></script>
 <script src="mobile.js?v=20261120a"></script>
 <script src="groups.js?v=20261120a"></script>
 <script src="shop.js?v=20261124b"></script>

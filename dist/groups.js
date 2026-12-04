@@ -159,6 +159,7 @@
   var mask = null, root = null, curGroup = null, chatTimer = null, pendingReq = 0;
 
   function close(){
+    if (mask && window.Router) Router.groupClosed();
     if (mask) mask.remove();
     mask = null; root = null; curGroup = null;
     if (chatTimer){ clearInterval(chatTimer); chatTimer = null; }
@@ -314,6 +315,7 @@
     var r = await api('/api/group/detail', { id: id });
     if (!r.ok){ toast(errText(r)); return; }
     curGroup = r.group;
+    if (window.Router && curGroup && curGroup.name) Router.group(curGroup.name);
     renderChat();
     if (chatTimer) clearInterval(chatTimer);
     chatTimer = setInterval(async function(){
@@ -467,6 +469,23 @@
     renderList();
   }
 
+  // 按群名打开：#group+群名。找不到就停在列表页
+  async function openByName(name){
+    injectCss();
+    if (!mask){ shell(); renderList(); }
+    if (!name) return;
+    try {
+      var r = await api('/api/groups');
+      var items = (r && r.items) || [];
+      for (var i = 0; i < items.length; i++){
+        if (String(items[i].name).toLowerCase() === String(name).toLowerCase()) return openGroup(items[i].id);
+      }
+    } catch (e) {}
+    if (typeof window.showToast === 'function') window.showToast(T('notFound'));
+  }
+
+  function isOpen(){ return !!mask; }
+
   function onEvent(m){
     if (!m || !m.t) return;
     if (m.t === 'group_req'){
@@ -518,7 +537,7 @@
   // 样式在脚本加载时就注入：入口按钮 #groupBtn 一出现就有样式，不必等点开面板
   injectCss();
 
-  window.Groups = { open: open, onEvent: onEvent };
+  window.Groups = { open: open, openByName: openByName, isOpen: isOpen, close: close, onEvent: onEvent };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addEntry);
   else addEntry();
 })();
