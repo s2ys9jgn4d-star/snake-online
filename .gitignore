@@ -9,3 +9,4 @@ release/
 ios/**/xcuserdata/
 ios/**/*.xcworkspace/xcuserdata/
 cf-pages/site/
+.railway.env
