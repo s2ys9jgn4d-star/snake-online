@@ -87,7 +87,7 @@ function apiConfig(){
 
 // —— 验证码邮件正文（HTML）：浅灰底 + 白色圆角卡片，和现代登录邮件一致 ——
 function buildHtml({ code, purpose, site }){
-  const host = site || 'snake-online.up.railway.app';
+  const host = site || 'snake-online.hostless.app';
   const use = purpose || '登录或注册';
   const font = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const head = "-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Roboto,Helvetica,Arial,sans-serif";

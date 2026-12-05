@@ -647,9 +647,9 @@ async function verifyCaptcha(token, ip){
 //  Apple 不做：邮箱是私密转发地址（@privaterelay.appleid.com），
 //  而且 client_secret 要现签 ES256 JWT，收益很低
 // ============================================================
-const OAUTH_BASE = (process.env.PUBLIC_BASE_URL || 'https://snake-online.up.railway.app').replace(/\/+$/, '');
+const OAUTH_BASE = (process.env.PUBLIC_BASE_URL || 'https://snake-online.hostless.app').replace(/\/+$/, '');
 const OAUTH_RETURN_HOSTS = new Set([
-  'snake-online.up.railway.app',
+  'snake-online.hostless.app',
   '37jufc1enq2k6cj3uvh.traesite.cn',
   'localhost',
   '127.0.0.1'
