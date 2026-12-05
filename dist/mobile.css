@@ -436,7 +436,8 @@ body.is-guest #deleteAcctBtn { display:none; }
 
 /* —— Cookie 提示条 —— */
 .cookie-bar {
-  position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 70;
+  /* 压过 #shopBtn（z-index 9000），否则「知道了」被皮肤商店按钮盖住点不到 */
+  position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 9100;
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 11px 13px; border-radius: 13px;
   background: rgba(14,18,32,.96); border: 1px solid rgba(120,200,255,.22);
