@@ -12,7 +12,8 @@
 (function (Scratch) {
   'use strict';
 
-  const DEFAULT_PAGE = 'https://snake-online.up.railway.app/play/login';
+  // 跟随当前页面所在站点，避免写死某个后端
+  const DEFAULT_PAGE = (typeof location !== 'undefined' ? location.origin : '') + '/play/login';
 
   let overlay = null; // DOM 全屏覆盖层，null 表示没打开
 
