@@ -7,7 +7,7 @@ COPY server.js mail.js passkey.js ./
 COPY bot ./bot
 COPY dist ./dist
 
-ENV PORT=8080
-EXPOSE 8080
+ENV PORT=8000
+EXPOSE 8000
 
 CMD ["node", "server.js"]
