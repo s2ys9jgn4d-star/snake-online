@@ -16,7 +16,9 @@ const HOP_BY_HOP = [
   'cdn-loop', 'x-real-ip', 'host'
 ];
 
-function isProxyPath(pathname) {
+function isProxyPath(pathname, request) {
+  // WebSocket 握手走的是根路径 /，不带 /ws 前缀，单独放行
+  if (request && (request.headers.get('upgrade') || '').toLowerCase() === 'websocket') return true;
   return PROXY_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'));
 }
 
@@ -41,7 +43,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (!isProxyPath(url.pathname)) {
+    if (!isProxyPath(url.pathname, request)) {
       if (!env || !env.ASSETS) {
         return new Response('静态资源未配置：请在 Pages 项目里把输出目录指向 dist/', { status: 500 });
       }
