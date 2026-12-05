@@ -3,7 +3,9 @@
  * 静态文件由 Pages 从本仓库 dist/ 提供（push 即更新），
  * /api 与 /ws 实时反代到 Railway 后端，避免静态副本与后端版本不一致。
  */
-const ORIGIN = 'https://snake-online.up.railway.app';
+// 后端已从 Railway 迁到 Cloudflare Worker（Durable Objects），workers.dev 在国内直连不通，
+// 所以统一由 Pages 反代：浏览器只认 snakes-online.pages.dev，服务端之间走 Cloudflare 内网。
+const ORIGIN = 'https://snake-online.v5tn94ck76.workers.dev';
 
 const PROXY_PREFIXES = ['/api', '/ws'];
 
