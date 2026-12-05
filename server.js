@@ -2805,10 +2805,9 @@ const COMPRESSIBLE = new Set(['.html','.js','.css','.svg','.json','.txt','.xml',
 const RELEASE_EXT = new Set(['.dmg','.zip','.apk','.ipa','.deb','.hap','.exe','.sb3','.tar','.gz']);
 const gzipCache = new Map();
 
-// 安装包不再由本站占流量：命中下面的文件名就 302 到 GitHub Releases（免费、无限流量）
-// 用 latest/download 而不是写死某个版本号，发新版后站点自动跟上
-const RELEASES_BASE = process.env.RELEASES_URL
-  || 'https://github.com/s2ys9jgn4d-star/snake-online/releases/latest/download';
+// 安装包默认由本站从 dist/ 直接发，不再 302 到 GitHub —— 国内很多人打不开 GitHub。
+// 想省流量可以设置环境变量 RELEASES_URL（比如指向自己的对象存储），设了才走 302。
+const RELEASES_BASE = (process.env.RELEASES_URL || '').replace(/\/+$/, '');
 const RELEASE_ASSET = {
   '贪吃蛇.dmg': 'snake-online.dmg',
   '贪吃蛇-unsigned.ipa': 'snake-online-unsigned.ipa',
@@ -2849,9 +2848,9 @@ const server = http.createServer(async (req, res) => {
   // 手机版同理，/mobile/home、/mobile/room/房间名 → mobile.html
   if (urlPath === '/play' || urlPath.indexOf('/play/') === 0) urlPath = '/play.html';
   else if (urlPath === '/mobile' || urlPath.indexOf('/mobile/') === 0) urlPath = '/mobile.html';
-  // 安装包直连 GitHub Releases，本站只回一个 302，不产生流量
+  // 只有显式配置了 RELEASES_URL 才把安装包甩给外部，否则按普通静态文件从 dist/ 发
   const asset = RELEASE_ASSET[path.basename(urlPath)];
-  if (asset){
+  if (asset && RELEASES_BASE){
     res.writeHead(302, { Location: RELEASES_BASE + '/' + asset, 'Cache-Control': 'no-cache' });
     return res.end();
   }
