@@ -14,7 +14,7 @@ new_sqlite_classes = ["Hub"]
 
 [vars]
 # 对外地址：OAuth 回调必须和 Google 控制台里登记的一致
-SITE_ORIGIN = "https://snakes-online.pages.dev"
+SITE_ORIGIN = "https://snake-online.hostless.app"
 
 [assets]
 directory = "dist"

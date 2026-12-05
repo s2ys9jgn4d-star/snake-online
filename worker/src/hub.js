@@ -556,7 +556,7 @@ export class Hub {
 
   // ——— 第三方登录（目前只接 Google） ———
   siteOrigin(){
-    return (this.env && this.env.SITE_ORIGIN) || 'https://snakes-online.pages.dev';
+    return (this.env && this.env.SITE_ORIGIN) || 'https://snake-online.hostless.app';
   }
   oauthConf(p){
     const env = this.env || {};

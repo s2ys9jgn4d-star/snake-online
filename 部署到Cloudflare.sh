@@ -21,4 +21,4 @@ if [ "$1" = "--pages" ] || [ "$1" = "--pages-only" ]; then
 fi
 
 echo
-echo "站点：https://snakes-online.pages.dev"
+echo "站点：https://snake-online.hostless.app"
